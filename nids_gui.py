@@ -53,15 +53,24 @@ from live_sniffer import LiveFlowSniffer, ensure_lab_services, list_interfaces  
 FONT_UI = "Segoe UI" if sys.platform.startswith("win") else "DejaVu Sans"
 FONT_MONO = "Consolas" if sys.platform.startswith("win") else "DejaVu Sans Mono"
 
-BG = "#f8f9fa"
-FG = "#111827"
-MUTED = "#4b5563"
+BG = "#f4f6f9"
 PANEL = "#ffffff"
-GRIDC = "#d1d5db"
-ACCENT = "#111827"
-ORANGE = "#6b7280"
-BAD = "#b91c1c"
-OKG = "#15803d"
+SURFACE_SOFT = "#f7f9fb"
+FG = "#172535"
+MUTED = "#566577"
+GRIDC = "#e4e9ef"
+ACCENT = "#11796b"
+ACCENT_HOVER = "#0b6458"
+ACCENT_TINT = "#e9f6f1"
+SECONDARY = "#7256a1"
+SECONDARY_TINT = "#f1edfa"
+LOG_SURFACE = "#111d2b"
+LOG_TEXT = "#d4dfed"
+BAD = "#a73e4d"
+ALERT_TINT = "#fceef0"
+CARD_GLOW = "#66b5a8"
+ALERT_BORDER = "#2a3b51"
+ALERT_GLOW = "#f45d63"
 
 ATTACK_COLOR = {"PortScan": "#b45309", "DoS": "#b91c1c", "DDoS": "#991b1b",
                 "BruteForce": "#6d28d9"}
@@ -287,8 +296,12 @@ class DetectorWorker(threading.Thread):
 class App(tk.Tk):
     def __init__(self, smoke: bool = False):
         super().__init__()
-        self.title("NIDS — Phát hiện tấn công mạng Real-time (CIC-IDS2017)")
-        self.geometry("1320x840")
+        self.title("NIDS-Kali")
+        screen_width, screen_height = self.winfo_screenwidth(), self.winfo_screenheight()
+        width = min(1380, max(960, screen_width - 64))
+        height = min(860, max(690, screen_height - 84))
+        self.geometry(f"{width}x{height}+{max(0, (screen_width - width) // 2)}+16")
+        self.minsize(960, 690)
         self.configure(bg=BG)
         self._setup_style()
         self.event_q: "q.Queue" = q.Queue(maxsize=4000)
@@ -300,22 +313,24 @@ class App(tk.Tk):
         self._photo_cm = None   # tham chiếu PhotoImage confusion matrix (tab 1)
         self._photo_eda = None  # tham chiếu PhotoImage biểu đồ EDA (tab 2)
 
+        self._build_overview()
         self.note = ttk.Notebook(self)
-        self.note.pack(fill="both", expand=True, padx=8, pady=8)
+        self.note.pack(fill="both", expand=True, padx=22, pady=(0, 8))
         self.tab1 = ttk.Frame(self.note)
         self.tab2 = ttk.Frame(self.note)
         self.tab3 = ttk.Frame(self.note)
-        self.note.add(self.tab1, text="  So sánh mô hình  ")
-        self.note.add(self.tab2, text="  EDA dữ liệu  ")
-        self.note.add(self.tab3, text="  Phát hiện Real-time  ")
+        self.note.add(self.tab1, text="So sánh mô hình")
+        self.note.add(self.tab2, text="Khám phá dữ liệu")
+        self.note.add(self.tab3, text="Phát hiện Real-time")
+        self.note.enable_traversal()
 
         self._build_tab1()
         self._build_tab2()
         self._build_tab3()
 
-        self.status = tk.StringVar(value="Sẵn sàng. Tab 3: nhấn [Bắt Live (Interface)] hoặc [Phát lại CSV...] để thử.")
+        self.status = tk.StringVar(value="Sẵn sàng")
         tk.Label(self, textvariable=self.status, anchor="w", bg=BG, fg=MUTED,
-                 font=(FONT_UI, 9)).pack(fill="x", padx=12, pady=(0, 6))
+                 font=(FONT_UI, 9)).pack(fill="x", padx=22, pady=(0, 8))
 
         self.after(150, self._poll_events)
         self._refresh_tab1()
@@ -326,6 +341,73 @@ class App(tk.Tk):
         if smoke:
             self.after(3000, self._smoke_done)
 
+    def _build_overview(self):
+        heading = tk.Frame(self, bg=PANEL)
+        heading.pack(fill="x")
+        heading.columnconfigure(0, weight=1)
+        title = tk.Frame(heading, bg=PANEL)
+        title.grid(row=0, column=0, sticky="w", padx=(22, 12), pady=5)
+        tk.Label(title, text="NIDS-Kali", bg=PANEL, fg=FG,
+                 font=(FONT_UI, 17, "bold")).pack(side="left")
+        tk.Label(title, text="Phát hiện tấn công mạng", bg=PANEL, fg=MUTED,
+                 font=(FONT_UI, 9)).pack(side="left", padx=(12, 0))
+        dataset = tk.Frame(heading, bg=PANEL)
+        dataset.grid(row=0, column=1, sticky="e", padx=(0, 22))
+        tk.Label(dataset, text="CIC-IDS2017", bg=PANEL, fg=ACCENT,
+                 font=(FONT_UI, 10, "bold")).pack(side="left")
+        self.dataset_classes = tk.Label(dataset, bg=PANEL, fg=MUTED, font=(FONT_UI, 9))
+        self.dataset_classes.pack(side="left", padx=(10, 0))
+
+        glow = tk.Canvas(heading, bg=PANEL, height=2, borderwidth=0, highlightthickness=0)
+        glow.grid(row=1, column=0, columnspan=2, sticky="ew")
+
+        def draw_glow(event):
+            glow.delete("all")
+            start, end = (42, 156, 134), (213, 235, 229)
+            segments = 36
+            for i in range(segments):
+                t = i / (segments - 1)
+                rgb = tuple(round(a + (b - a) * t) for a, b in zip(start, end))
+                glow.create_rectangle(i * event.width / segments, 0, (i + 1) * event.width / segments, 2,
+                                      fill="#%02x%02x%02x" % rgb, outline="")
+
+        glow.bind("<Configure>", draw_glow)
+
+        overview = ttk.Frame(self, style="Dashboard.TFrame")
+        overview.pack(fill="x", padx=22, pady=7)
+        self.overview_values = {}
+        self.overview_best_model = tk.StringVar(value="Accuracy cao nhất")
+        cards = (
+            ("flows", "Flow trong dữ liệu gốc", None, FG),
+            ("test", "Flow trên tập kiểm tra", None, FG),
+            ("best", None, self.overview_best_model, ACCENT),
+            ("tabr", "TabR-lite • Accuracy", None, SECONDARY),
+        )
+        for col, (name, title_text, title_var, color) in enumerate(cards):
+            column = 2 * col
+            overview.columnconfigure(column, weight=1, uniform="overview")
+            if col:
+                tk.Frame(overview, bg=GRIDC, width=1).grid(row=0, column=column - 1, sticky="ns", pady=9)
+            card = tk.Frame(overview, bg=PANEL, highlightthickness=1, highlightbackground=PANEL)
+            card.grid(row=0, column=column, sticky="nsew", padx=4, pady=3)
+            label_options = {"textvariable": title_var} if title_var else {"text": title_text}
+            caption = tk.Label(card, **label_options, bg=PANEL, fg=MUTED, anchor="w", font=(FONT_UI, 9))
+            caption.pack(fill="x", padx=11, pady=(3, 0))
+            value = tk.Label(card, text="—", bg=PANEL, fg=color,
+                             font=(FONT_UI, 16, "bold"), anchor="w")
+            value.pack(fill="x", padx=11, pady=(0, 4))
+            self.overview_values[name] = value
+
+            for widget in (card, caption, value):
+                widget.bind("<Enter>", lambda event, target=card: target.configure(highlightbackground=CARD_GLOW))
+            card.bind("<Leave>", lambda event, target=card: target.after_idle(self._reset_card_border, target))
+
+    def _reset_card_border(self, card):
+        x, y = card.winfo_pointerxy()
+        left, top = card.winfo_rootx(), card.winfo_rooty()
+        if not (left <= x < left + card.winfo_width() and top <= y < top + card.winfo_height()):
+            card.configure(highlightbackground=PANEL)
+
     def _setup_style(self):
         style = ttk.Style(self)
         try:
@@ -333,28 +415,47 @@ class App(tk.Tk):
         except tk.TclError:
             pass
         self.option_add("*Font", (FONT_UI, 9))
+        style.configure("Dashboard.TFrame", background=PANEL, padding=4,
+                        borderwidth=1, relief="solid", bordercolor=GRIDC,
+                        lightcolor=GRIDC, darkcolor=GRIDC)
         style.configure("TFrame", background=BG)
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background="#e5e7eb", foreground=MUTED,
-                        padding=(16, 8), font=(FONT_UI, 10, "bold"))
+        style.configure("TNotebook", background=BG, borderwidth=0, bordercolor=GRIDC,
+                        tabmargins=(0, 0, 0, 0))
+        style.configure("TNotebook.Tab", background=PANEL, foreground=MUTED, borderwidth=0,
+                        bordercolor=GRIDC, padding=(17, 7), font=(FONT_UI, 10, "bold"))
         style.map("TNotebook.Tab",
-                  background=[("selected", PANEL), ("active", "#f3f4f6")],
-                  foreground=[("selected", FG), ("active", FG)])
+                  background=[("selected", ACCENT_TINT), ("active", SURFACE_SOFT)],
+                  foreground=[("selected", ACCENT), ("active", FG)],
+                  bordercolor=[("selected", ACCENT_TINT)])
         style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
-                        rowheight=27, borderwidth=1, relief="solid", font=(FONT_UI, 9))
-        style.configure("Treeview.Heading", background="#f3f4f6", foreground=FG,
-                        relief="flat", font=(FONT_UI, 9, "bold"))
-        style.map("Treeview.Heading", background=[("active", "#e5e7eb")])
-        style.map("Treeview", background=[("selected", "#e5e7eb")],
+                        rowheight=29, borderwidth=1, bordercolor=GRIDC, relief="flat", font=(FONT_UI, 10))
+        style.configure("Treeview.Heading", background=SURFACE_SOFT, foreground=FG,
+                        bordercolor=GRIDC, relief="flat", font=(FONT_UI, 9, "bold"))
+        style.map("Treeview.Heading", background=[("active", ACCENT_TINT)])
+        style.map("Treeview", background=[("selected", ACCENT_TINT)],
                   foreground=[("selected", FG)])
-        style.configure("TButton", background=FG, foreground="#ffffff",
-                        padding=(11, 5), relief="flat", font=(FONT_UI, 9, "bold"))
-        style.map("TButton", background=[("active", "#374151"), ("disabled", "#d1d5db")],
-                  foreground=[("disabled", "#9ca3af")])
+        style.configure("TButton", background=PANEL, foreground=ACCENT, bordercolor=GRIDC,
+                        padding=(10, 5), relief="flat", font=(FONT_UI, 9, "bold"))
+        style.map("TButton", background=[("disabled", "#e6eef6"), ("active", ACCENT_TINT)],
+                  foreground=[("disabled", "#586a80")])
+        style.configure("Primary.TButton", background=ACCENT, foreground=PANEL, bordercolor=ACCENT)
+        style.map("Primary.TButton", background=[("disabled", "#e6eef6"), ("active", ACCENT_HOVER)],
+                  foreground=[("disabled", "#586a80"), ("!disabled", PANEL)])
+        style.configure("Toolbar.TButton", width=0, padding=(6, 4))
+        style.configure("Toolbar.Primary.TButton", width=0, padding=(7, 4))
         style.configure("TCheckbutton", background=BG, foreground=FG, font=(FONT_UI, 9))
-        style.map("TCheckbutton", background=[("active", BG)])
-        style.configure("TCombobox", fieldbackground=PANEL, background="#e5e7eb",
+        style.configure("Toolbar.TCheckbutton", background=PANEL, foreground=FG)
+        style.map("Toolbar.TCheckbutton", background=[("active", PANEL)])
+        style.configure("TCombobox", fieldbackground=PANEL, background=ACCENT_TINT,
                         foreground=FG, arrowcolor=FG)
+
+        style.configure("Live.Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG,
+                        rowheight=27, borderwidth=1, bordercolor="#a8a8a8", relief="solid", font=(FONT_UI, 9))
+        style.configure("Live.Treeview.Heading", background=SURFACE_SOFT, foreground=FG,
+                        relief="flat", font=(FONT_UI, 9, "bold"))
+        style.map("Live.Treeview.Heading", background=[("active", ACCENT_TINT)])
+        style.map("Live.Treeview", background=[("selected", ACCENT_TINT)],
+                  foreground=[("selected", FG)])
 
     def _smoke_done(self):
         print("GUI SMOKE OK (HAS_MPL_TK=%s)" % HAS_MPL_TK)
@@ -368,61 +469,94 @@ class App(tk.Tk):
         f = self.tab1
         top = tk.Frame(f, bg=BG)
         top.pack(fill="x", padx=10, pady=6)
-        tk.Label(top, text="So sánh độ chính xác: TabR-lite (Deep Learning) & 5 mô hình Machine Learning",
-                 bg=BG, fg=FG, font=("Segoe UI", 12, "bold")).pack(side="left")
+        tk.Label(top, text="Đánh giá mô hình", bg=BG, fg=FG,
+                 font=(FONT_UI, 16, "bold")).pack(side="left")
         ttk.Button(top, text="Cập nhật", command=self._refresh_tab1).pack(side="right")
 
         body = tk.Frame(f, bg=BG)
         body.pack(fill="both", expand=True, padx=10, pady=4)
 
-        # trái: biểu đồ cột
-        if HAS_MPL_TK:
-            self.fig_cmp = Figure(figsize=(6.4, 4.8), dpi=100, facecolor=BG)
-            self.ax_cmp = self.fig_cmp.add_subplot(111)
-            self.canvas_cmp = FigureCanvasTkAgg(self.fig_cmp, master=body)
-            self.canvas_cmp.get_tk_widget().pack(side="left", fill="both", expand=True)
-        else:
-            self.canvas_bar = tk.Canvas(body, width=560, height=430, bg=PANEL,
-                                        highlightthickness=0)
-            self.canvas_bar.pack(side="left", fill="both", expand=True)
+        body.columnconfigure(0, weight=11, uniform="evaluation")
+        body.columnconfigure(1, weight=10, uniform="evaluation")
+        body.rowconfigure(0, weight=1)
 
-        # phải: bảng số liệu + confusion matrix
+        comparison = ttk.Frame(body, style="Dashboard.TFrame")
+        comparison.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        tk.Label(comparison, text="Accuracy và Macro-F1", bg=PANEL, fg=FG,
+                 font=(FONT_UI, 13, "bold")).pack(anchor="w", padx=14, pady=(10, 0))
+        tk.Label(comparison, text="So sánh trên tập kiểm tra CIC-IDS2017", bg=PANEL, fg=MUTED,
+                 font=(FONT_UI, 9)).pack(anchor="w", padx=14, pady=(1, 5))
+        if HAS_MPL_TK:
+            self.fig_cmp = Figure(figsize=(4.5, 3.0), dpi=100, facecolor=PANEL, layout="constrained")
+            self.ax_cmp = self.fig_cmp.add_subplot(111)
+            self.canvas_cmp = FigureCanvasTkAgg(self.fig_cmp, master=comparison)
+            self.canvas_cmp.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=(2, 9))
+            self.canvas_cmp.mpl_connect("motion_notify_event", self._update_comparison_tooltip)
+            for event_name in ("figure_leave_event", "resize_event"):
+                self.canvas_cmp.mpl_connect(event_name, lambda _event: self._update_comparison_tooltip())
+        else:
+            self.canvas_bar = tk.Canvas(comparison, width=390, height=290, bg=PANEL,
+                                        highlightthickness=0)
+            self.canvas_bar.pack(fill="both", expand=True, padx=10, pady=(2, 9))
+            self._comparison_plot = None
+            self.canvas_bar.bind("<Configure>", self._redraw_comparison_fallback)
+
         right = tk.Frame(body, bg=BG)
-        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        right.grid(row=0, column=1, sticky="nsew")
+        metrics_panel = ttk.Frame(right, style="Dashboard.TFrame")
+        metrics_panel.pack(fill="x")
+        tk.Label(metrics_panel, text="Kết quả từng mô hình", bg=PANEL, fg=FG,
+                 font=(FONT_UI, 13, "bold")).pack(anchor="w", padx=12, pady=(9, 6))
         cols = ("model", "accuracy", "macro_f1", "weighted_f1")
-        self.tree_metrics = ttk.Treeview(right, columns=cols, show="headings", height=7)
+        self.tree_metrics = ttk.Treeview(metrics_panel, columns=cols, show="headings", height=6)
         for cid, txt, w, anc in zip(
             cols,
             ("Mô hình", "Accuracy", "Macro-F1", "Weighted-F1"),
-            (205, 85, 85, 95),
+            (151, 70, 70, 80),
             ("w", "center", "center", "center"),
         ):
             self.tree_metrics.heading(cid, text=txt)
-            self.tree_metrics.column(cid, width=w, anchor=anc)
-        self.tree_metrics.tag_configure("tabr_row", background="#e5e7eb", foreground=FG,
+            self.tree_metrics.column(cid, width=w, minwidth=62, anchor=anc)
+        self.tree_metrics.tag_configure("best_row", background=ACCENT_TINT, foreground=ACCENT,
                                         font=(FONT_UI, 9, "bold"))
-        self.tree_metrics.pack(fill="x")
+        self.tree_metrics.tag_configure("tabr_row", background=SECONDARY_TINT, foreground=SECONDARY,
+                                        font=(FONT_UI, 9, "bold"))
+        self.tree_metrics.tag_configure("alternate", background="#f7faff")
+        self.tree_metrics.pack(fill="x", padx=12, pady=(0, 9))
 
-        sel = tk.Frame(right, bg=BG)
-        sel.pack(fill="x", pady=8)
-        tk.Label(sel, text="Confusion Matrix của:", bg=BG, fg=FG,
-                 font=("Segoe UI", 9, "bold")).pack(side="left")
-        self.cmb_model = ttk.Combobox(sel, state="readonly", width=26)
-        self.cmb_model.pack(side="left", padx=8)
+        matrix = ttk.Frame(right, style="Dashboard.TFrame")
+        matrix.pack(fill="both", expand=True, pady=(9, 0))
+        sel = tk.Frame(matrix, bg=PANEL)
+        sel.pack(fill="x", padx=12, pady=(8, 3))
+        tk.Label(sel, text="Ma trận nhầm lẫn", bg=PANEL, fg=FG,
+                 font=(FONT_UI, 11, "bold")).pack(side="left")
+        self.btn_zoom_matrix = ttk.Button(sel, text="Xem lớn", style="Toolbar.TButton",
+                                          command=self._open_confusion_image, state="disabled")
+        self.btn_zoom_matrix.pack(side="right")
+        self.cmb_model = ttk.Combobox(sel, state="readonly", width=20)
+        self.cmb_model.pack(side="right", padx=6)
+        self.matrix_window = None
         self.cmb_model.bind("<<ComboboxSelected>>", lambda _e: self._show_confusion())
 
         if HAS_MPL_TK:
-            self.fig_cm = Figure(figsize=(4.6, 3.9), dpi=100, facecolor=BG)
-            self.ax_cm = self.fig_cm.add_subplot(111)
-            self.canvas_cm = FigureCanvasTkAgg(self.fig_cm, master=right)
-            self.canvas_cm.get_tk_widget().pack(fill="both", expand=True)
+            self.fig_cm = Figure(figsize=(3.5, 2.0), dpi=100, facecolor=PANEL)
+            self.ax_cm = self.fig_cm.add_axes((0, 0, 1, 1))
+            self.canvas_cm = FigureCanvasTkAgg(self.fig_cm, master=matrix)
+            self.canvas_cm.get_tk_widget().pack(fill="both", expand=True, padx=5)
         else:
-            self.lbl_cm = tk.Label(right, bg=PANEL)
+            self.lbl_cm = tk.Label(matrix, bg=PANEL)
             self.lbl_cm.pack(fill="both", expand=True)
 
     def _refresh_tab1(self):
+        if HAS_MPL_TK:
+            self._comparison_tooltip = None
+            self._comparison_hover = None
         metrics_path = ROOT / "reports" / "metrics.json"
-        if not metrics_path.exists():
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.is_file() else {}
+        self.overview_values["best"].configure(text="—")
+        self.overview_best_model.set("Accuracy cao nhất")
+        self.overview_values["tabr"].configure(text="—")
+        if not metrics:
             msg = "Chua co ket qua train.\nChay:  python3 train.py"
             if HAS_MPL_TK:
                 self.ax_cmp.clear()
@@ -430,14 +564,20 @@ class App(tk.Tk):
                 self.ax_cmp.axis("off")
                 self.canvas_cmp.draw_idle()
             else:
-                self.canvas_bar.delete("all")
-                self.canvas_bar.create_text(280, 200, text=msg, fill=FG, font=("TkDefaultFont", 13))
+                self._comparison_plot = None
+                self._redraw_comparison_fallback()
             self.tree_metrics.delete(*self.tree_metrics.get_children())
             self.cmb_model["values"] = []
+            self.cmb_model.set("")
+            self._show_confusion()
             return
 
-        metrics = json.loads(metrics_path.read_text())
-        names = (["tabr"] if "tabr" in metrics else []) + [n for n in metrics if n != "tabr"]
+        names = sorted(metrics, key=lambda name: metrics[name]["accuracy"], reverse=True)
+        best = names[0]
+        self.overview_values["best"].configure(text=f"{metrics[best]['accuracy']:.2%}".replace(".", ","))
+        self.overview_best_model.set(f"{MODEL_LABELS.get(best, best)} • Accuracy cao nhất")
+        if "tabr" in metrics:
+            self.overview_values["tabr"].configure(text=f"{metrics['tabr']['accuracy']:.2%}".replace(".", ","))
         acc = [metrics[n]["accuracy"] * 100.0 for n in names]
         mf1 = [metrics[n]["macro_f1"] * 100.0 for n in names]
         short_labels = [MODEL_SHORT.get(n, n) for n in names]
@@ -446,38 +586,54 @@ class App(tk.Tk):
         if HAS_MPL_TK:
             self.ax_cmp.clear()
             self.ax_cmp.set_facecolor(PANEL)
-            x = np.arange(len(names))
-            b1 = self.ax_cmp.bar(x - 0.19, acc, 0.38, label="Accuracy (%)", color="#111827")
-            b2 = self.ax_cmp.bar(x + 0.19, mf1, 0.38, label="Macro-F1 (%)", color="#9ca3af")
-            for bar in b1:
-                h = bar.get_height()
-                self.ax_cmp.text(bar.get_x() + bar.get_width() / 2, h + 0.35,
-                                 f"{h:.2f}%", ha="center", va="bottom", color="#111827", fontsize=7.5, fontweight="bold")
-            for bar in b2:
-                h = bar.get_height()
-                self.ax_cmp.text(bar.get_x() + bar.get_width() / 2, h + 0.35,
-                                 f"{h:.2f}%", ha="center", va="bottom", color="#4b5563", fontsize=7.5)
-            self.ax_cmp.set_xticks(x)
-            self.ax_cmp.set_xticklabels(short_labels, fontsize=8.5)
-            self.ax_cmp.set_ylim(95.0, 101.5)
-            self.ax_cmp.grid(axis="y", color=GRIDC, alpha=0.6, linestyle="--")
-            self.ax_cmp.legend(facecolor=PANEL, edgecolor=GRIDC, labelcolor=FG,
-                               fontsize=9, loc="lower right")
-            self.ax_cmp.set_title("Độ chính xác trên tập test (CIC-IDS2017, 80% Train / 20% Test)",
-                                  fontsize=10.5, color=FG, fontweight="bold", pad=10)
-            self.ax_cmp.tick_params(colors=FG)
-            for s in self.ax_cmp.spines.values():
-                s.set_color(GRIDC)
-            self.fig_cmp.tight_layout()
+            positions = np.arange(len(names))
+            self.ax_cmp.axhspan(-0.42, 0.42, color=ACCENT_TINT, linewidth=0, zorder=0)
+            if "tabr" in names and best != "tabr":
+                tabr_row = names.index("tabr")
+                self.ax_cmp.axhspan(tabr_row - 0.42, tabr_row + 0.42, color=SECONDARY_TINT, linewidth=0, zorder=0)
+            self.ax_cmp.scatter(acc, positions - 0.12, color=ACCENT, s=48, label="Accuracy", zorder=3)
+            self.ax_cmp.scatter(mf1, positions + 0.12, color=SECONDARY, marker="D", s=34, label="Macro-F1", zorder=3)
+            self.ax_cmp.set_yticks(positions, [label.replace("\n", " ") for label in short_labels])
+            self.ax_cmp.invert_yaxis()
+            lower = max(0, min(98, int(min(acc + mf1))))
+            self.ax_cmp.set_xlim(lower, 100 + max(0.08, (100 - lower) * 0.03))
+            self.ax_cmp.set_xlabel("Điểm trên tập test (%)", color=MUTED, labelpad=8)
+            self.ax_cmp.grid(axis="x", color=GRIDC, linestyle="--")
+            self.ax_cmp.legend(frameon=False, labelcolor=FG, fontsize=9, ncol=2,
+                               loc="lower left", bbox_to_anchor=(0, 1.01), borderaxespad=0)
+            self.ax_cmp.tick_params(colors=MUTED, labelsize=9, length=0)
+            for side in ("top", "right", "left"):
+                self.ax_cmp.spines[side].set_visible(False)
+            self.ax_cmp.spines["bottom"].set_color(GRIDC)
+            self._comparison_points = [
+                (score, position + offset, model, metric, color)
+                for values, offset, metric, color in (
+                    (acc, -0.12, "Accuracy", ACCENT), (mf1, 0.12, "Macro-F1", SECONDARY),
+                )
+                for score, position, model in zip(values, positions, full_labels)
+            ]
+            tooltip = self.ax_cmp.annotate(
+                "", (0, 0), xytext=(10, 10), textcoords="offset points",
+                fontsize=9, color=FG, bbox=dict(boxstyle="round,pad=0.45", fc=PANEL, ec=GRIDC),
+                zorder=5,
+            )
+            tooltip.set_in_layout(False)
+            tooltip.set_visible(False)
+            self._comparison_tooltip = tooltip
             self.canvas_cmp.draw_idle()
         else:
-            self._draw_bar_tk(self.canvas_bar, short_labels,
-                              {"Accuracy": [a / 100.0 for a in acc], "Macro-F1": [m / 100.0 for m in mf1]},
-                              title="Do chinh xac tren tap test")
+            self._comparison_plot = (short_labels, {"Accuracy": [a / 100 for a in acc],
+                                                     "Macro-F1": [m / 100 for m in mf1]})
+            self._redraw_comparison_fallback()
 
         self.tree_metrics.delete(*self.tree_metrics.get_children())
-        for n, full in zip(names, full_labels):
-            tags = ("tabr_row",) if n == "tabr" else ()
+        for i, (n, full) in enumerate(zip(names, full_labels)):
+            if n == best:
+                tags = ("best_row",)
+            elif n == "tabr":
+                tags = ("tabr_row",)
+            else:
+                tags = ("alternate",) if i % 2 else ()
             self.tree_metrics.insert("", "end", values=(
                 full,
                 f"{metrics[n]['accuracy']*100:.2f}%",
@@ -489,6 +645,54 @@ class App(tk.Tk):
             self.cmb_model.current(0)
             self._show_confusion()
 
+    def _update_comparison_tooltip(self, event=None):
+        tooltip = getattr(self, "_comparison_tooltip", None)
+        if tooltip is None:
+            return
+
+        selected = None
+        if event is not None and event.inaxes is self.ax_cmp:
+            positions = self.ax_cmp.transData.transform([(x, y) for x, y, *_ in self._comparison_points])
+            distances = np.hypot(positions[:, 0] - event.x, positions[:, 1] - event.y)
+            nearest = int(distances.argmin())
+            if distances[nearest] <= self.fig_cmp.dpi * 7 / 72:
+                selected = nearest
+
+        if selected == self._comparison_hover:
+            return
+        self._comparison_hover = selected
+        tooltip.set_visible(selected is not None)
+        if selected is not None:
+            score, y, model, metric, color = self._comparison_points[selected]
+            bounds = self.fig_cmp.bbox
+            left = event.x >= bounds.x0 + bounds.width / 2
+            below = event.y >= bounds.y0 + bounds.height / 2
+            tooltip.xy = (score, y)
+            tooltip.set_position((-11 if left else 11, -10 if below else 10))
+            tooltip.set_horizontalalignment("right" if left else "left")
+            tooltip.set_verticalalignment("top" if below else "bottom")
+            percentage = f"{score:.4f}%".replace(".", ",")
+            tooltip.set_text(f"{model}\n{metric}  {percentage}")
+            tooltip.get_bbox_patch().set_edgecolor(color)
+
+            extent = tooltip.get_window_extent(self.canvas_cmp.get_renderer())
+            scale = self.fig_cmp.dpi / 72
+            margin = 6 * scale
+            dx = max(0, bounds.x0 + margin - extent.x0) - max(0, extent.x1 - bounds.x1 + margin)
+            dy = max(0, bounds.y0 + margin - extent.y0) - max(0, extent.y1 - bounds.y1 + margin)
+            x_offset, y_offset = tooltip.get_position()
+            tooltip.set_position((x_offset + dx / scale, y_offset + dy / scale))
+        self.canvas_cmp.draw_idle()
+
+    def _redraw_comparison_fallback(self, _event=None):
+        if self._comparison_plot:
+            names, scores = self._comparison_plot
+            self._draw_bar_tk(self.canvas_bar, names, scores, title="Điểm trên tập kiểm tra (%)")
+        else:
+            self.canvas_bar.delete("all")
+            self.canvas_bar.create_text(self.canvas_bar.winfo_width() / 2, self.canvas_bar.winfo_height() / 2,
+                                        text="Chưa có kết quả huấn luyện", fill=MUTED)
+
     def _draw_bar_tk(self, canvas: tk.Canvas, names: list[str],
                      series: dict[str, list[float]], title: str = ""):
         """Vẽ biểu đồ cột nhóm bằng Tk thuần (fallback khi không có matplotlib)."""
@@ -497,7 +701,7 @@ class App(tk.Tk):
         n_series = len(series)
         group_w = (w - 90) / max(len(names), 1)
         bar_w = min(26, (group_w - 8) / max(n_series, 1))
-        colors = [ACCENT, ORANGE, OKG, BAD]
+        colors = [ACCENT, SECONDARY]
         canvas.create_text(w // 2, 18, text=title, fill=FG, font=("TkDefaultFont", 11, "bold"))
         # trục + lưới
         x0, y0, x1, y1 = 70, 50, w - 20, h - 55
@@ -527,27 +731,78 @@ class App(tk.Tk):
             canvas.create_text(lx + 14, h - 28, text=s_name, fill=FG, font=("TkDefaultFont", 8),
                                anchor="w")
 
+    def _confusion_path(self):
+        model = self.cmb_model.get()
+        key = LABEL_TO_KEY.get(model, model)
+        return ROOT / "reports" / f"confusion_{key}.png"
+
     def _show_confusion(self):
-        disp = self.cmb_model.get()
-        name = LABEL_TO_KEY.get(disp, disp)
-        png = ROOT / "reports" / f"confusion_{name}.png"
+        model = self.cmb_model.get()
+        png = self._confusion_path()
+        has_image = bool(model) and png.is_file()
+        self.btn_zoom_matrix.configure(state="normal" if has_image else "disabled")
+        image = None
         if HAS_MPL_TK:
-            self.ax_cm.clear()
-            if not name or not png.exists():
-                self.ax_cm.text(0.5, 0.5, "Khong tim thay\nconfusion_" + (name or "?") + ".png",
-                                ha="center", va="center", color=FG)
-                self.ax_cm.axis("off")
-            else:
-                self.ax_cm.imshow(mpimg.imread(png))
-                self.ax_cm.axis("off")
-            self.canvas_cm.draw_idle()
+            if has_image:
+                image = mpimg.imread(png)
+            self._draw_confusion_image(self.ax_cm, self.canvas_cm, image)
         else:
-            if name and png.exists():
-                self._photo_cm = tk.PhotoImage(master=self, file=str(png))
-                self.lbl_cm.configure(image=self._photo_cm)
-            else:
-                self.lbl_cm.configure(image="", text="Khong tim thay " + png.name,
-                                      fg="#9fb2c8", bg=PANEL)
+            if has_image:
+                image = tk.PhotoImage(master=self, file=str(png))
+            self._photo_cm = image
+            self.lbl_cm.configure(image=image or "", text="" if has_image else "Chưa có ma trận nhầm lẫn",
+                                  fg=MUTED)
+
+        popup = self.matrix_window
+        if popup is None or not popup.winfo_exists():
+            return
+        self.matrix_preview_title.configure(text=model)
+        if HAS_MPL_TK:
+            self._draw_confusion_image(self.matrix_preview_axes, self.matrix_preview_canvas, image)
+        else:
+            preview = self.matrix_preview_label
+            preview.image = None
+            if has_image:
+                size = self.matrix_preview_size
+                factor = max(1, (max(image.width(), image.height()) + size - 1) // size)
+                preview.image = image.subsample(factor)
+            preview.configure(image=preview.image or "", text="" if has_image else "Chưa có ma trận nhầm lẫn")
+
+    @staticmethod
+    def _draw_confusion_image(axes, canvas, image):
+        axes.clear()
+        if image is None:
+            axes.text(0.5, 0.5, "Chưa có ma trận nhầm lẫn", ha="center", va="center", color=MUTED)
+        else:
+            axes.imshow(image)
+        axes.axis("off")
+        canvas.draw_idle()
+
+    def _open_confusion_image(self):
+        if not self._confusion_path().is_file():
+            return
+        if self.matrix_window is not None and self.matrix_window.winfo_exists():
+            self.matrix_window.lift()
+            return
+        popup = self.matrix_window = tk.Toplevel(self, bg=PANEL)
+        popup.title("Ma trận nhầm lẫn")
+        popup.transient(self)
+        side = min(760, self.winfo_screenwidth() - 80, self.winfo_screenheight() - 90)
+        popup.geometry(f"{side}x{side}")
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+        self.matrix_preview_title = tk.Label(popup, bg=PANEL, fg=FG, font=(FONT_UI, 15, "bold"))
+        self.matrix_preview_title.pack(pady=(12, 2))
+
+        if HAS_MPL_TK:
+            figure = Figure(facecolor=PANEL, dpi=100)
+            self.matrix_preview_axes = figure.add_axes((0.02, 0.02, 0.96, 0.96))
+            self.matrix_preview_canvas = FigureCanvasTkAgg(figure, master=popup)
+            self.matrix_preview_canvas.get_tk_widget().pack(fill="both", expand=True)
+        else:
+            self.matrix_preview_size = max(1, side - 75)
+            self.matrix_preview_label = tk.Label(popup, bg=PANEL, fg=MUTED)
+            self.matrix_preview_label.pack(fill="both", expand=True)
+        self._show_confusion()
 
     # ------------------------------------------------------------------ TAB 2
     def _build_tab2(self):
@@ -555,14 +810,13 @@ class App(tk.Tk):
         top = tk.Frame(f, bg=BG)
         top.pack(fill="x", padx=10, pady=6)
         tk.Label(top, text="Phân tích dữ liệu CIC-IDS2017", bg=BG, fg=FG,
-                 font=("TkDefaultFont", 12, "bold")).pack(side="left")
+                 font=(FONT_UI, 16, "bold")).pack(side="left")
         ttk.Button(top, text="Chạy phân tích EDA", command=self._run_eda).pack(side="right", padx=4)
         ttk.Button(top, text="Làm mới", command=self._refresh_tab2).pack(side="right", padx=4)
 
         body = tk.Frame(f, bg=BG)
         body.pack(fill="both", expand=True, padx=10, pady=4)
-        right = tk.Frame(body, bg=PANEL, width=458, highlightthickness=1,
-                         highlightbackground=GRIDC)
+        right = ttk.Frame(body, width=458, style="Dashboard.TFrame")
         right.pack(side="right", fill="y", padx=(10, 0))
         right.pack_propagate(False)
         tk.Label(right, text="Thống kê tổng hợp", bg=PANEL, fg=FG,
@@ -570,14 +824,14 @@ class App(tk.Tk):
         self.eda_updated = tk.Label(right, bg=PANEL, fg=MUTED, font=(FONT_UI, 9))
         self.eda_updated.pack(anchor="w", padx=16, pady=(1, 12))
 
-        metrics = tk.Frame(right, bg=BG)
+        metrics = tk.Frame(right, bg=ACCENT_TINT)
         metrics.pack(fill="x", padx=16, pady=(0, 10))
         self.eda_values = []
         for col, title in enumerate(("Tổng số flow", "Tệp CSV", "Flow trong mẫu")):
             metrics.columnconfigure(col, weight=1, uniform="eda")
-            tk.Label(metrics, text=title, bg=BG, fg=MUTED,
+            tk.Label(metrics, text=title, bg=ACCENT_TINT, fg=MUTED,
                      font=(FONT_UI, 9)).grid(row=0, column=col, sticky="w", padx=10, pady=(8, 0))
-            value = tk.Label(metrics, bg=BG, fg=FG, font=(FONT_UI, 14, "bold"))
+            value = tk.Label(metrics, bg=ACCENT_TINT, fg=FG, font=(FONT_UI, 14, "bold"))
             value.grid(row=1, column=col, sticky="w", padx=10, pady=(0, 8))
             self.eda_values.append(value)
 
@@ -610,12 +864,12 @@ class App(tk.Tk):
         self.cmb_eda.pack(anchor="w", pady=2)
         self.cmb_eda.bind("<<ComboboxSelected>>", lambda _e: self._show_eda_image())
 
-        charts = tk.Frame(left, bg=BG)
+        charts = ttk.Frame(left, style="Dashboard.TFrame")
         charts.pack(fill="both", expand=True, pady=(8, 0))
         charts.columnconfigure(0, weight=1)
         charts.rowconfigure(0, weight=1)
         if HAS_MPL_TK:
-            self.fig_eda = Figure(figsize=(7.4, 5.2), dpi=100, facecolor=BG)
+            self.fig_eda = Figure(figsize=(7.4, 5.2), dpi=100, facecolor=PANEL)
             self.ax_eda = self.fig_eda.add_subplot(111)
             self.canvas_eda = FigureCanvasTkAgg(self.fig_eda, master=charts)
             self.eda_image_view = self.canvas_eda.get_tk_widget()
@@ -642,6 +896,9 @@ class App(tk.Tk):
                 test_counts[fields[0]] = int(fields[-1])
         self.eda_split_counts = {name: (test_counts[name] * 4, test_counts[name])
                                  for name in EDA_CLASSES if name in test_counts}
+        total_test = sum(test_counts.values()) if len(test_counts) == len(EDA_CLASSES) else None
+        self.overview_values["test"].configure(
+            text="—" if total_test is None else f"{total_test:,}".replace(",", "."))
         charts = sorted(p.name for p in reports.glob("eda_*.png"))
         if self.eda_split_counts:
             charts.insert(0, EDA_SPLIT_CHART)
@@ -670,6 +927,8 @@ class App(tk.Tk):
 
         if jpath.exists():
             info = json.loads(jpath.read_text(encoding="utf-8"))
+            self.overview_values["flows"].configure(
+                text=f"{info['total_rows']:,}".replace(",", ".") if "total_rows" in info else "—")
             self.eda_updated.configure(text=f"Phân tích lúc {info.get('generated_at')}")
             values = (f"{info.get('total_rows', 0):,}", str(len(info.get("row_counts", {}))),
                       f"{info.get('sample_rows', 0):,}")
@@ -709,11 +968,15 @@ class App(tk.Tk):
                     panel.insert("end", f"{k}\n", (), f"Trung bình {s['mean']:.2f}  ·  "
                                  f"Trung vị {s['median']:.2f}  ·  Tối đa {s['max']:.2f}\n", "detail")
         else:
+            self.overview_values["flows"].configure(text="—")
             self.eda_updated.configure(text="Chưa có báo cáo EDA")
             values = ("—", "—", "—")
             panel.insert("end", "Chọn Chạy phân tích EDA khi đã có dữ liệu trong thư mục data/.")
         for label, value in zip(self.eda_values, values):
             label.configure(text=value)
+        labels_path = ROOT / "models" / "classes.json"
+        classes = json.loads(labels_path.read_text(encoding="utf-8")) if labels_path.is_file() else []
+        self.dataset_classes.configure(text=f"{len(classes)} lớp huấn luyện" if classes else "")
         panel.yview_moveto(0)
         panel.configure(state="disabled")
 
@@ -724,26 +987,30 @@ class App(tk.Tk):
             return
 
         width = canvas.winfo_width()
-        top = max(16, (canvas.winfo_height() - 380) // 2)
-        x0 = 92
-        bar_width = max(1, width - x0 - 94)
+        height = canvas.winfo_height()
+        step = min(74, max(32, (height - 116) // len(self.eda_split_counts)))
+        top = max(13, (height - 96 - step * len(self.eda_split_counts)) // 3)
+        x0 = 96
+        bar_width = max(1, width - x0 - 102)
+        bar_h = min(16, max(8, (step - 14) // 2))
         maximum = max(1, max(train for train, _ in self.eda_split_counts.values()))
-        colors = "#2563a6", "#9ca3af"
+        colors = ACCENT, SECONDARY
         canvas.create_text(16, top, text=EDA_SPLIT_CHART, anchor="nw",
                            fill=FG, font=(FONT_UI, 13, "bold"))
         for x, color, label in zip((16, 166), colors, ("Train ước tính", "Test ghi nhận")):
             canvas.create_rectangle(x, top + 36, x + 11, top + 47, fill=color, outline="")
             canvas.create_text(x + 17, top + 41, text=label, anchor="w", fill=MUTED, font=(FONT_UI, 9))
 
-        y = top + 76
+        y = top + 69
         for name, (train, test) in self.eda_split_counts.items():
-            canvas.create_text(x0 - 10, y + 8, text=name, anchor="e", fill=FG, font=(FONT_UI, 9))
-            for offset, count, color, prefix in zip((0, 17), (train, test), colors, ("≈", "")):
+            canvas.create_text(x0 - 10, y + bar_h + 2, text=name, anchor="e", fill=FG, font=(FONT_UI, 10))
+            for offset, count, color, prefix in zip((0, bar_h + 5), (train, test), colors, ("≈", "")):
                 right = x0 + bar_width * count / maximum
-                canvas.create_rectangle(x0, y + offset, right, y + offset + 11, fill=color, outline="")
-                canvas.create_text(right + 6, y + offset + 5, text=f"{prefix}{count:,}", anchor="w",
-                                   fill=FG, font=(FONT_MONO, 9))
-            y += 49
+                canvas.create_rectangle(x0, y + offset, right, y + offset + bar_h, fill=color, outline="")
+                formatted = f"{count:,}".replace(",", ".")
+                canvas.create_text(right + 7, y + offset + bar_h / 2, text=f"{prefix}{formatted}",
+                                   anchor="w", fill=FG, font=(FONT_MONO, 9))
+            y += step
         canvas.create_text(16, y + 10, text="Nguồn test: XGBoost. Train ước tính theo tỷ lệ 80/20.",
                            anchor="nw", fill=MUTED, font=(FONT_UI, 9), width=max(1, width - 32))
 
@@ -790,49 +1057,50 @@ class App(tk.Tk):
     # ------------------------------------------------------------------ TAB 3
     def _build_tab3(self):
         f = self.tab3
-        ctrl = tk.Frame(f, bg=BG)
-        ctrl.pack(fill="x", padx=10, pady=6)
+        toolbar = ttk.Frame(f, style="Dashboard.TFrame")
+        toolbar.pack(fill="x", padx=10, pady=(8, 4))
+        controls = tk.Frame(toolbar, bg=PANEL)
+        controls.pack(anchor="w", padx=8, pady=5)
 
-        tk.Label(ctrl, text="Card mạng:", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(side="left")
-        self.cmb_iface = ttk.Combobox(ctrl, values=list_interfaces(), state="readonly", width=12)
-        self.cmb_iface.pack(side="left", padx=4)
+        card_label = tk.Label(controls, text="Card mạng", bg=PANEL, fg=FG, font=(FONT_UI, 9, "bold"))
+        self.cmb_iface = ttk.Combobox(controls, values=list_interfaces(), state="readonly", width=8)
         self.cmb_iface.current(0)
-        self.btn_live = ttk.Button(ctrl, text="Bắt Live (Interface)", command=self._start_live_iface)
-        self.btn_live.pack(side="left", padx=(2, 10))
-
-        tk.Label(ctrl, text="Thư mục CSV:", bg=BG, fg=FG).pack(side="left")
+        self.btn_live = ttk.Button(controls, text="Bắt gói trực tiếp", style="Toolbar.Primary.TButton",
+                                   command=self._start_live_iface)
         self.var_dir = tk.StringVar(value=str(Path.home() / "nids" / "flows"))
-        tk.Entry(ctrl, textvariable=self.var_dir, width=22, bg=PANEL, fg=FG,
-                 insertbackground=FG, relief="flat").pack(side="left", padx=4)
-        ttk.Button(ctrl, text="...", width=2, command=self._pick_dir).pack(side="left")
-
-        self.btn_start = ttk.Button(ctrl, text="Theo dõi CSV", command=self._start_monitor)
-        self.btn_start.pack(side="left", padx=6)
-        self.btn_stop = ttk.Button(ctrl, text="Tạm dừng", command=self._stop_monitor,
-                                   state="disabled")
-        self.btn_stop.pack(side="left")
-        ttk.Button(ctrl, text="Reset", command=self._reset_monitor).pack(side="left", padx=4)
-        ttk.Button(ctrl, text="Phát lại CSV...", command=self._pick_replay).pack(side="left",
-                                                                                 padx=4)
-
-        tk.Label(ctrl, text="Ngưỡng:", bg=BG, fg=FG).pack(side="left", padx=(10, 2))
+        csv_label = tk.Label(controls, text="CSV", bg=PANEL, fg=FG)
+        csv_path = ttk.Entry(controls, textvariable=self.var_dir, width=30)
+        pick_dir = ttk.Button(controls, text="…", style="Toolbar.TButton", command=self._pick_dir)
+        self.btn_start = ttk.Button(controls, text="Theo dõi", style="Toolbar.TButton",
+                                    command=self._start_monitor)
+        self.btn_stop = ttk.Button(controls, text="Tạm dừng", style="Toolbar.TButton",
+                                   command=self._stop_monitor, state="disabled")
+        reset = ttk.Button(controls, text="Đặt lại", style="Toolbar.TButton", command=self._reset_monitor)
+        replay = ttk.Button(controls, text="Phát lại CSV…", style="Toolbar.TButton", command=self._pick_replay)
+        threshold_label = tk.Label(controls, text="Ngưỡng", bg=PANEL, fg=FG)
         self.var_threshold = tk.StringVar(value="0.35")
-        ttk.Spinbox(ctrl, from_=0.1, to=0.99, increment=0.05, width=5,
-                    textvariable=self.var_threshold).pack(side="left")
+        threshold = ttk.Spinbox(controls, from_=0.1, to=0.99, increment=0.05, width=4,
+                                textvariable=self.var_threshold)
         self.var_show_benign = tk.BooleanVar(value=False)
-        ttk.Checkbutton(ctrl, text="Hiện flow benign", variable=self.var_show_benign).pack(
-            side="left", padx=8)
+        show_benign = ttk.Checkbutton(controls, text="Hiện lành tính", style="Toolbar.TCheckbutton",
+                                     variable=self.var_show_benign)
+        for column, widget in enumerate((
+            card_label, self.cmb_iface, self.btn_live, csv_label, csv_path, pick_dir,
+            self.btn_start, self.btn_stop, reset, replay, threshold_label, threshold, show_benign,
+        )):
+            widget.grid(row=0, column=column, sticky="ew", padx=(0, 3))
+        controls.columnconfigure(csv_path.grid_info()["column"], weight=1)
 
         body = tk.Frame(f, bg=BG)
         body.pack(fill="both", expand=True, padx=10, pady=4)
 
         # trái: bảng lưu lượng real-time (chỉ hiện lưu lượng chạy, không hiện cột dự đoán)
-        left = tk.Frame(body, bg=BG)
+        left = ttk.Frame(body, style="Dashboard.TFrame")
         left.pack(side="left", fill="both", expand=True)
-        tk.Label(left, text="Lưu lượng mạng đang chạy (Real-time):", bg=BG, fg=FG,
-                 font=(FONT_UI, 9, "bold")).pack(anchor="w")
+        tk.Label(left, text="Lưu lượng mạng đang chạy (Real-time)", bg=PANEL, fg=FG,
+                 font=(FONT_UI, 10, "bold")).pack(anchor="w", pady=(0, 4))
         cols = ("time", "src", "dst", "port", "pkts", "bytes")
-        self.tree_flow = ttk.Treeview(left, columns=cols, show="headings", height=18)
+        self.tree_flow = ttk.Treeview(left, style="Live.Treeview", columns=cols, show="headings", height=18)
         for cid, txt, w in zip(cols, ("Thời gian", "Nguồn", "Đích", "Port", "Gói tin", "Dung lượng (B)"),
                                (80, 130, 130, 65, 80, 105)):
             self.tree_flow.heading(cid, text=txt)
@@ -844,32 +1112,44 @@ class App(tk.Tk):
         self.tree_flow.tag_configure("flow", background=PANEL, foreground=FG)
 
         # phải: banner cảnh báo tự động + log bằng chứng + bộ đếm + biểu đồ
-        right = tk.Frame(body, bg=BG)
+        right = ttk.Frame(body, style="Dashboard.TFrame")
         right.pack(side="left", fill="both", expand=True, padx=(10, 0))
         self.lbl_alert_banner = tk.Label(
             right, text="Trạng thái: An toàn — Chưa phát hiện tấn công",
-            bg="#f3f4f6", fg=OKG, anchor="w", padx=8, pady=5,
+            bg=ACCENT_TINT, fg=ACCENT, anchor="w", padx=8, pady=5,
             font=(FONT_UI, 9, "bold"), relief="solid", borderwidth=1)
         self.lbl_alert_banner.pack(fill="x", pady=(0, 6))
-        tk.Label(right, text="CẢNH BÁO TẤN CÔNG (Thời gian & Bằng chứng):", bg=BG, fg=BAD,
-                 font=(FONT_UI, 10, "bold")).pack(anchor="w")
-        self.txt_alert = scrolledtext.ScrolledText(right, width=58, height=10, bg="#fef2f2",
-                                                   fg="#991b1b", insertbackground=FG,
+        self.lbl_alert_banner.bind("<Configure>", lambda event: self.lbl_alert_banner.configure(
+            wraplength=max(event.width - 16, 1)))
+        tk.Label(right, text="Cảnh báo tấn công · Thời gian và bằng chứng", bg=PANEL, fg=BAD,
+                 font=(FONT_UI, 10, "bold")).pack(anchor="w", pady=(0, 4))
+        self.txt_alert = scrolledtext.ScrolledText(right, width=58, height=10, bg=LOG_SURFACE,
+                                                   fg=LOG_TEXT, insertbackground=LOG_TEXT,
                                                    relief="solid", borderwidth=1,
                                                    font=(FONT_MONO, 9))
+        self._alert_glow_timer = None
+        self.txt_alert.frame.configure(highlightthickness=1, highlightbackground=ALERT_BORDER,
+                                       highlightcolor=ALERT_BORDER)
         self.txt_alert.pack(fill="x")
 
-        stats = tk.Frame(right, bg=BG)
+        def fit_alert_panel(event):
+            lines = min(10, 5 + max(0, event.height - 440) // 32)
+            if int(self.txt_alert["height"]) != lines:
+                self.txt_alert.configure(height=lines)
+
+        body.bind("<Configure>", fit_alert_panel)
+
+        stats = tk.Frame(right, bg=PANEL)
         stats.pack(fill="x", pady=6)
-        self.lbl_benign = tk.Label(stats, text="Benign: 0", bg=BG, fg=OKG,
+        self.lbl_benign = tk.Label(stats, text="Benign: 0", bg=PANEL, fg=ACCENT,
                                    font=(FONT_UI, 11, "bold"))
         self.lbl_benign.pack(side="left", padx=(0, 14))
-        self.lbl_attack = tk.Label(stats, text="Attack: 0", bg=BG, fg=BAD,
+        self.lbl_attack = tk.Label(stats, text="Attack: 0", bg=PANEL, fg=BAD,
                                    font=(FONT_UI, 11, "bold"))
         self.lbl_attack.pack(side="left")
 
         if HAS_MPL_TK:
-            self.fig_live = Figure(figsize=(4.8, 2.6), dpi=100, facecolor=BG)
+            self.fig_live = Figure(figsize=(4.8, 2.6), dpi=100, facecolor=PANEL)
             self.ax_live = self.fig_live.add_subplot(111)
             self.canvas_live = FigureCanvasTkAgg(self.fig_live, master=right)
             self.canvas_live.get_tk_widget().pack(fill="both", expand=True)
@@ -936,11 +1216,12 @@ class App(tk.Tk):
         self.counts.clear()
         self.tree_flow.delete(*self.tree_flow.get_children())
         self.txt_alert.delete("1.0", "end")
+        self._set_alert_glow()
         self.lbl_benign["text"] = "Benign: 0"
         self.lbl_attack["text"] = "Attack: 0"
         self.lbl_alert_banner.configure(
             text="Trạng thái: An toàn — Chưa phát hiện tấn công",
-            bg="#f3f4f6", fg=OKG)
+            bg=ACCENT_TINT, fg=ACCENT, font=(FONT_UI, 9, "bold"))
         self._draw_live_chart()
         self.set_status("Đã reset sạch bộ đếm, bộ đệm và nhật ký — sẵn sàng bắt lại từ đầu.")
 
@@ -977,6 +1258,7 @@ class App(tk.Tk):
 
     def _handle_batch_inner(self, rows: list[dict]):
         children_added = False
+        new_alert = False
         for item in rows:
             if item["label"] == "BENIGN":
                 self.n_benign += 1
@@ -986,9 +1268,10 @@ class App(tk.Tk):
             if item.get("alert"):
                 self.lbl_alert_banner.configure(
                     text=item.get("banner") or "PHÁT HIỆN TẤN CÔNG!",
-                    bg="#fee2e2", fg=BAD)
+                    bg=ALERT_TINT, fg=BAD, font=(FONT_UI, 11, "bold"))
                 self.txt_alert.insert("end", item["alert"] + "\n")
                 self.txt_alert.see("end")
+                new_alert = True
             if item.get("display"):
                 self.tree_flow.insert("", 0, values=(
                     item["time"], item["src"], item["dst"], item["port"],
@@ -1003,7 +1286,18 @@ class App(tk.Tk):
             self.tree_flow.see(self.tree_flow.get_children()[0])
         self.lbl_benign["text"] = f"Benign: {self.n_benign:,}"
         self.lbl_attack["text"] = f"Attack: {self.n_attack:,}"
+        if new_alert:
+            self._set_alert_glow(active=True)
         self._draw_live_chart()
+
+    def _set_alert_glow(self, active=False):
+        if self._alert_glow_timer is not None:
+            self.after_cancel(self._alert_glow_timer)
+            self._alert_glow_timer = None
+        color = ALERT_GLOW if active else ALERT_BORDER
+        self.txt_alert.frame.configure(highlightbackground=color, highlightcolor=color)
+        if active:
+            self._alert_glow_timer = self.after(550, self._set_alert_glow)
 
     def _draw_live_chart(self):
         labels = list(self.counts)
