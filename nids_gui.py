@@ -65,6 +65,8 @@ OKG = "#15803d"
 
 ATTACK_COLOR = {"PortScan": "#b45309", "DoS": "#b91c1c", "DDoS": "#991b1b",
                 "BruteForce": "#6d28d9"}
+EDA_CLASSES = ("BENIGN", "DoS", "DDoS", "PortScan", "BruteForce")
+EDA_SPLIT_CHART = "Số flow train và test theo lớp"
 
 MODEL_LABELS = {
     "tabr": "TabR-lite (Deep Learning)",
@@ -552,80 +554,208 @@ class App(tk.Tk):
         f = self.tab2
         top = tk.Frame(f, bg=BG)
         top.pack(fill="x", padx=10, pady=6)
-        tk.Label(top, text="EDA dataset CIC-IDS2017", bg=BG, fg=FG,
+        tk.Label(top, text="Phân tích dữ liệu CIC-IDS2017", bg=BG, fg=FG,
                  font=("TkDefaultFont", 12, "bold")).pack(side="left")
-        ttk.Button(top, text="Chay phan tich EDA", command=self._run_eda).pack(side="right", padx=4)
-        ttk.Button(top, text="Lam moi", command=self._refresh_tab2).pack(side="right", padx=4)
+        ttk.Button(top, text="Chạy phân tích EDA", command=self._run_eda).pack(side="right", padx=4)
+        ttk.Button(top, text="Làm mới", command=self._refresh_tab2).pack(side="right", padx=4)
 
         body = tk.Frame(f, bg=BG)
         body.pack(fill="both", expand=True, padx=10, pady=4)
+        right = tk.Frame(body, bg=PANEL, width=458, highlightthickness=1,
+                         highlightbackground=GRIDC)
+        right.pack(side="right", fill="y", padx=(10, 0))
+        right.pack_propagate(False)
+        tk.Label(right, text="Thống kê tổng hợp", bg=PANEL, fg=FG,
+                 font=(FONT_UI, 13, "bold")).pack(anchor="w", padx=16, pady=(14, 0))
+        self.eda_updated = tk.Label(right, bg=PANEL, fg=MUTED, font=(FONT_UI, 9))
+        self.eda_updated.pack(anchor="w", padx=16, pady=(1, 12))
+
+        metrics = tk.Frame(right, bg=BG)
+        metrics.pack(fill="x", padx=16, pady=(0, 10))
+        self.eda_values = []
+        for col, title in enumerate(("Tổng số flow", "Tệp CSV", "Flow trong mẫu")):
+            metrics.columnconfigure(col, weight=1, uniform="eda")
+            tk.Label(metrics, text=title, bg=BG, fg=MUTED,
+                     font=(FONT_UI, 9)).grid(row=0, column=col, sticky="w", padx=10, pady=(8, 0))
+            value = tk.Label(metrics, bg=BG, fg=FG, font=(FONT_UI, 14, "bold"))
+            value.grid(row=1, column=col, sticky="w", padx=10, pady=(0, 8))
+            self.eda_values.append(value)
+
+        stats = tk.Frame(right, bg=PANEL)
+        stats.pack(fill="both", expand=True, padx=(16, 7), pady=(0, 10))
+        scrollbar = ttk.Scrollbar(stats)
+        scrollbar.pack(side="right", fill="y")
+        self.txt_eda = tk.Text(stats, bg=PANEL, fg=FG, font=(FONT_UI, 9),
+                               relief="flat", borderwidth=0, highlightthickness=0, padx=0,
+                               wrap="word", spacing1=2, spacing3=2, yscrollcommand=scrollbar.set)
+        self.txt_eda.pack(fill="both", expand=True, padx=(0, 8))
+        scrollbar.configure(command=self.txt_eda.yview)
+
+        def resize_stats(event):
+            end = max(1, event.width - 4)
+            self.txt_eda.configure(tabs=(end, "right"))
+            self.txt_eda.tag_configure("split_row", tabs=(int(end * 0.63), "right", end, "right"))
+
+        self.txt_eda.bind("<Configure>", resize_stats)
+        self.txt_eda.tag_configure("section", font=(FONT_UI, 10, "bold"),
+                                   spacing1=10, spacing3=5)
+        self.txt_eda.tag_configure("value", font=(FONT_MONO, 9), foreground=FG)
+        self.txt_eda.tag_configure("detail", foreground=MUTED, spacing3=6)
+        self.txt_eda.tag_configure("split_header", font=(FONT_UI, 9, "bold"), foreground=MUTED)
+
         left = tk.Frame(body, bg=BG)
         left.pack(side="left", fill="both", expand=True)
-        tk.Label(left, text="Bieu do:", bg=BG, fg=FG).pack(anchor="w")
+        tk.Label(left, text="Biểu đồ", bg=BG, fg=FG).pack(anchor="w")
         self.cmb_eda = ttk.Combobox(left, state="readonly", width=40)
         self.cmb_eda.pack(anchor="w", pady=2)
         self.cmb_eda.bind("<<ComboboxSelected>>", lambda _e: self._show_eda_image())
 
+        charts = tk.Frame(left, bg=BG)
+        charts.pack(fill="both", expand=True, pady=(8, 0))
+        charts.columnconfigure(0, weight=1)
+        charts.rowconfigure(0, weight=1)
         if HAS_MPL_TK:
             self.fig_eda = Figure(figsize=(7.4, 5.2), dpi=100, facecolor=BG)
             self.ax_eda = self.fig_eda.add_subplot(111)
-            self.canvas_eda = FigureCanvasTkAgg(self.fig_eda, master=left)
-            self.canvas_eda.get_tk_widget().pack(fill="both", expand=True)
+            self.canvas_eda = FigureCanvasTkAgg(self.fig_eda, master=charts)
+            self.eda_image_view = self.canvas_eda.get_tk_widget()
         else:
-            self.lbl_eda = tk.Label(left, bg=PANEL)
-            self.lbl_eda.pack(fill="both", expand=True)
-
-        right = tk.Frame(body, bg=BG)
-        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
-        tk.Label(right, text="Thong ke tong hop:", bg=BG, fg=FG).pack(anchor="w")
-        self.txt_eda = scrolledtext.ScrolledText(right, width=52, height=30, bg=PANEL,
-                                                 fg=FG, insertbackground=FG, relief="flat")
-        self.txt_eda.pack(fill="both", expand=True)
+            self.lbl_eda = tk.Label(charts, bg=PANEL)
+            self.eda_image_view = self.lbl_eda
+        self.eda_image_view.grid(row=0, column=0, sticky="nsew")
+        self.eda_split_canvas = tk.Canvas(charts, bg=PANEL, width=1, height=1,
+                                          highlightthickness=1, highlightbackground=GRIDC)
+        self.eda_split_canvas.grid(row=0, column=0, sticky="nsew")
+        self.eda_split_canvas.bind("<Configure>", self._draw_eda_split)
+        self.eda_split_counts = {}
 
     def _refresh_tab2(self):
         reports = ROOT / "reports"
-        pngs = sorted(p.name for p in reports.glob("eda_*.png"))
-        self.cmb_eda["values"] = pngs
-        if pngs:
-            self.cmb_eda.current(0)
-            self._show_eda_image()
+        test_counts = {}
+        try:
+            report = (reports / "report_xgb.txt").read_text(encoding="utf-8")
+        except FileNotFoundError:
+            report = ""
+        for line in report.splitlines():
+            fields = line.split()
+            if len(fields) == 5 and fields[0] in EDA_CLASSES and fields[-1].isdigit():
+                test_counts[fields[0]] = int(fields[-1])
+        self.eda_split_counts = {name: (test_counts[name] * 4, test_counts[name])
+                                 for name in EDA_CLASSES if name in test_counts}
+        charts = sorted(p.name for p in reports.glob("eda_*.png"))
+        if self.eda_split_counts:
+            charts.insert(0, EDA_SPLIT_CHART)
+        self.cmb_eda["values"] = charts
+        self.cmb_eda.set(charts[0] if charts else "")
+        self._show_eda_image()
+
         jpath = reports / "eda.json"
-        self.txt_eda.delete("1.0", "end")
+        panel = self.txt_eda
+        panel.configure(state="normal")
+        panel.delete("1.0", "end")
+
+        def row(name, value):
+            label = name.replace("Web Attack \ufffd ", "Web Attack – ")
+            panel.insert("end", f"{label}\t", (), f"{value}\n", "value")
+
+        panel.insert("end", f"{EDA_SPLIT_CHART}\n", "section")
+        if self.eda_split_counts:
+            panel.insert("end", "Lớp\tTrain ước tính\tTest ghi nhận\n", ("split_row", "split_header"))
+            for name, (train, test) in self.eda_split_counts.items():
+                panel.insert("end", f"{name}\t≈{train:,}\t{test:,}\n", "split_row")
+            panel.insert("end", "Số test lấy từ báo cáo XGBoost. Số train bằng số test nhân 4 "
+                         "theo giả định chia 80% train và 20% test.\n", "detail")
+        else:
+            panel.insert("end", "Chưa có số flow từng lớp từ báo cáo XGBoost.\n", "detail")
+
         if jpath.exists():
-            info = json.loads(jpath.read_text())
-            lines = [
-                f"Thoi diem phan tich : {info.get('generated_at')}",
-                f"Tong so flow       : {info.get('total_rows', 0):,}",
-                f"So file (ngay)     : {len(info.get('row_counts', {}))}",
-                "",
-                "--- So dong theo file (ngay) ---",
-            ]
+            info = json.loads(jpath.read_text(encoding="utf-8"))
+            self.eda_updated.configure(text=f"Phân tích lúc {info.get('generated_at')}")
+            values = (f"{info.get('total_rows', 0):,}", str(len(info.get("row_counts", {}))),
+                      f"{info.get('sample_rows', 0):,}")
+            grouped = info.get("grouped_counts", {})
+            panel.insert("end", f"{len(EDA_CLASSES)} lớp được chọn để huấn luyện\n", "section")
+            panel.insert("end", "Số flow trong CSV trước tiền xử lý. Bốn nhãn DoS được gộp "
+                         "thành DoS. FTP-Patator và SSH-Patator được gộp thành BruteForce.\n", "detail")
+            for name in EDA_CLASSES:
+                row(name, f"{grouped.get(name, 0):,}")
+
+            excluded = {name: count for name, count in grouped.items() if name not in EDA_CLASSES}
+            if excluded:
+                panel.insert("end", f"{len(excluded)} nhãn bị loại khỏi tập huấn luyện\n", "section")
+                for name, count in excluded.items():
+                    row(name, f"{count:,}")
+
+            imbalance = info.get("imbalance_ratio")
+            row("Tỷ lệ mất cân bằng", f"{imbalance:,.1f}x" if imbalance is not None else "—")
+            panel.insert("end", "Lấy số flow của nhóm lớn nhất chia cho nhóm nhỏ nhất sau khi "
+                         "gộp, tính cả nhãn bị loại khỏi tập huấn luyện.\n", "detail")
+
+            labels = info.get("label_counts", {})
+            panel.insert("end", f"Phân bố nhãn gốc trong CSV ({len(labels)} nhãn)\n", "section")
+            for name, count in list(labels.items())[:15]:
+                row(name, f"{count:,}")
+
+            panel.insert("end", "Số flow theo tệp\n", "section")
             for n, c in info.get("row_counts", {}).items():
-                lines.append(f"  {n:<58} {c:>12,}")
-            lines += ["", "--- Phan bo nhuan goc (top 15) ---"]
-            for k, v in list(info.get("label_counts", {}).items())[:15]:
-                lines.append(f"  {k:<34} {v:>12,}")
-            lines += ["", "--- 5 lop chien thuat (gom nhan) ---"]
-            for k, v in info.get("grouped_counts", {}).items():
-                lines.append(f"  {k:<34} {v:>12,}")
-            lines += ["",
-                      f"Mau feature phan tich : {info.get('sample_rows', 0):,}",
-                      f"O NaN (trong mau)     : {info.get('nan_cells_in_sample', 0):,}",
-                      f"Dong trung lap (mau)  : {info.get('duplicate_rows_in_sample', 0):,}",
-                      f"Ty le mat can bang    : {info.get('imbalance_ratio', 0):.1f}x"]
+                row(n, f"{c:,}")
+            panel.insert("end", "Chất lượng dữ liệu mẫu\n", "section")
+            row("Ô NaN", f"{info.get('nan_cells_in_sample', 0):,}")
+            row("Dòng trùng lặp", f"{info.get('duplicate_rows_in_sample', 0):,}")
             summ = info.get("numeric_summary", {})
             if summ:
-                lines += ["", "--- Thong ke feature quan trong (mau) ---"]
+                panel.insert("end", "Thống kê đặc trưng trong mẫu\n", "section")
                 for k, s in summ.items():
-                    lines.append(f"  {k[:30]:<32} mean={s['mean']:.2f} median={s['median']:.2f} "
-                                 f"max={s['max']:.2f}")
-            self.txt_eda.insert("1.0", "\n".join(lines))
+                    panel.insert("end", f"{k}\n", (), f"Trung bình {s['mean']:.2f}  ·  "
+                                 f"Trung vị {s['median']:.2f}  ·  Tối đa {s['max']:.2f}\n", "detail")
         else:
-            self.txt_eda.insert("1.0", "Chua co bao cao EDA.\nNhan nut 'Chay phan tich EDA' "
-                                       "(can dataset trong thu muc data/).")
+            self.eda_updated.configure(text="Chưa có báo cáo EDA")
+            values = ("—", "—", "—")
+            panel.insert("end", "Chọn Chạy phân tích EDA khi đã có dữ liệu trong thư mục data/.")
+        for label, value in zip(self.eda_values, values):
+            label.configure(text=value)
+        panel.yview_moveto(0)
+        panel.configure(state="disabled")
+
+    def _draw_eda_split(self, _event=None):
+        canvas = self.eda_split_canvas
+        canvas.delete("all")
+        if not self.eda_split_counts:
+            return
+
+        width = canvas.winfo_width()
+        top = max(16, (canvas.winfo_height() - 380) // 2)
+        x0 = 92
+        bar_width = max(1, width - x0 - 94)
+        maximum = max(1, max(train for train, _ in self.eda_split_counts.values()))
+        colors = "#2563a6", "#9ca3af"
+        canvas.create_text(16, top, text=EDA_SPLIT_CHART, anchor="nw",
+                           fill=FG, font=(FONT_UI, 13, "bold"))
+        for x, color, label in zip((16, 166), colors, ("Train ước tính", "Test ghi nhận")):
+            canvas.create_rectangle(x, top + 36, x + 11, top + 47, fill=color, outline="")
+            canvas.create_text(x + 17, top + 41, text=label, anchor="w", fill=MUTED, font=(FONT_UI, 9))
+
+        y = top + 76
+        for name, (train, test) in self.eda_split_counts.items():
+            canvas.create_text(x0 - 10, y + 8, text=name, anchor="e", fill=FG, font=(FONT_UI, 9))
+            for offset, count, color, prefix in zip((0, 17), (train, test), colors, ("≈", "")):
+                right = x0 + bar_width * count / maximum
+                canvas.create_rectangle(x0, y + offset, right, y + offset + 11, fill=color, outline="")
+                canvas.create_text(right + 6, y + offset + 5, text=f"{prefix}{count:,}", anchor="w",
+                                   fill=FG, font=(FONT_MONO, 9))
+            y += 49
+        canvas.create_text(16, y + 10, text="Nguồn test: XGBoost. Train ước tính theo tỷ lệ 80/20.",
+                           anchor="nw", fill=MUTED, font=(FONT_UI, 9), width=max(1, width - 32))
 
     def _show_eda_image(self):
         name = self.cmb_eda.get()
+        if name == EDA_SPLIT_CHART:
+            self.eda_image_view.grid_remove()
+            self.eda_split_canvas.grid()
+            self._draw_eda_split()
+            return
+        self.eda_split_canvas.grid_remove()
+        self.eda_image_view.grid()
         png = ROOT / "reports" / name
         if HAS_MPL_TK:
             self.ax_eda.clear()
