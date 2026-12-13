@@ -860,9 +860,12 @@ class App(tk.Tk):
         left = tk.Frame(body, bg=BG)
         left.pack(side="left", fill="both", expand=True)
         tk.Label(left, text="Biểu đồ", bg=BG, fg=FG).pack(anchor="w")
-        self.cmb_eda = ttk.Combobox(left, state="readonly", width=40)
-        self.cmb_eda.pack(anchor="w", pady=2)
-        self.cmb_eda.bind("<<ComboboxSelected>>", lambda _e: self._show_eda_image())
+        self.eda_chart_name = tk.StringVar(self)
+        self.eda_chart_picker = ttk.Menubutton(
+            left, textvariable=self.eda_chart_name, direction="below", width=38, takefocus=True)
+        self.eda_chart_menu = tk.Menu(self.eda_chart_picker, tearoff=False)
+        self.eda_chart_picker.configure(menu=self.eda_chart_menu)
+        self.eda_chart_picker.pack(anchor="w", pady=2)
 
         charts = ttk.Frame(left, style="Dashboard.TFrame")
         charts.pack(fill="both", expand=True, pady=(8, 0))
@@ -902,8 +905,12 @@ class App(tk.Tk):
         charts = sorted(p.name for p in reports.glob("eda_*.png"))
         if self.eda_split_counts:
             charts.insert(0, EDA_SPLIT_CHART)
-        self.cmb_eda["values"] = charts
-        self.cmb_eda.set(charts[0] if charts else "")
+        self.eda_chart_menu.delete(0, "end")
+        for name in charts:
+            self.eda_chart_menu.add_radiobutton(
+                label=name, variable=self.eda_chart_name, value=name, command=self._show_eda_image)
+        self.eda_chart_picker.state(("!disabled",) if charts else ("disabled",))
+        self.eda_chart_name.set(charts[0] if charts else "")
         self._show_eda_image()
 
         jpath = reports / "eda.json"
@@ -1015,7 +1022,7 @@ class App(tk.Tk):
                            anchor="nw", fill=MUTED, font=(FONT_UI, 9), width=max(1, width - 32))
 
     def _show_eda_image(self):
-        name = self.cmb_eda.get()
+        name = self.eda_chart_name.get()
         if name == EDA_SPLIT_CHART:
             self.eda_image_view.grid_remove()
             self.eda_split_canvas.grid()
